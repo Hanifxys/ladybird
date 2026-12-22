@@ -21,9 +21,9 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Add Git usr/bin to PATH (provides unzip, tar)
-        shell: bash
-        run: echo "C:/Program Files/Git/usr/bin" >> "$GITHUB_PATH"
+      - name: Install unzip (required by wasm-tools setup)
+        shell: pwsh
+        run: choco install unzip -y --no-progress
 
       - name: Verify unzip is available
         shell: bash
