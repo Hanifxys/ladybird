@@ -1,0 +1,107 @@
+name: Build Windows Release
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows x86_64 Release
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Set Up Environment
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          os: Windows
+          arch: x86_64
+          toolchain: ClangCL
+          build_preset: Release
+          use_caches: true
+
+      - name: Set ccache compiler check
+        shell: bash
+        run: echo "CCACHE_COMPILERCHECK=%compiler% -v" >> "$GITHUB_ENV"
+
+      - name: Restore Caches
+        id: cache-restore
+        uses: ./.github/actions/cache-restore
+        with:
+          os: Windows
+          arch: x86_64
+          toolchain: ClangCL
+          cache_key_extra: Release
+          ccache_path: ${{ steps.setup.outputs.ccache_path }}
+          sccache_path: ${{ steps.setup.outputs.sccache_path }}
+          vcpkg_cache_path: ${{ steps.setup.outputs.vcpkg_cache_path }}
+
+      - name: Create Build Environment (Windows)
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          cmake --preset Release -B Build `
+            -DLADYBIRD_BASELINE_CPU_TARGET=ON
+
+      - name: Build
+        working-directory: ${{ github.workspace }}/Build
+        shell: bash
+        run: cmake --build .
+
+      - name: Install
+        working-directory: ${{ github.workspace }}/Build
+        shell: bash
+        run: cmake --install . --strip --prefix "${{ github.workspace }}/Install"
+
+      - name: Save Caches
+        if: github.ref == 'refs/heads/master'
+        uses: ./.github/actions/cache-save
+        with:
+          arch: x86_64
+          ccache_path: ${{ steps.setup.outputs.ccache_path }}
+          ccache_primary_key: ${{ steps.cache-restore.outputs.ccache_primary_key }}
+          sccache_path: ${{ steps.setup.outputs.sccache_path }}
+          sccache_primary_key: ${{ steps.cache-restore.outputs.sccache_primary_key }}
+          vcpkg_cache_path: ${{ steps.setup.outputs.vcpkg_cache_path }}
+          vcpkg_cache_primary_key: ${{ steps.cache-restore.outputs.vcpkg_cache_primary_key }}
+
+      - name: Package Windows build
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF -match 'refs/tags/v(.+)') { $matches[1] } else { 'nightly' }
+          $zipName = "ladybird-windows-x86_64-$version.zip"
+          Compress-Archive -Path "Install\*" -DestinationPath $zipName -Force
+          echo "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ladybird-windows-x86_64
+          path: ${{ env.ZIP_NAME }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2.1.0
+        with:
+          name: Ladybird ${{ github.ref_name }} (Windows)
+          body: |
+            Ladybird browser build for Windows x86_64.
+
+            **Note:** Ladybird is alpha software. Some websites may not work correctly.
+          files: ${{ env.ZIP_NAME }}
+          draft: false
+          prerelease: true
