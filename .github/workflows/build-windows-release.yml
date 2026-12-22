@@ -21,6 +21,14 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Ensure unzip is available
+        shell: bash
+        run: |
+          if ! command -v unzip &> /dev/null; then
+            echo "C:/Program Files/Git/usr/bin" >> "$GITHUB_PATH"
+          fi
+          unzip -v | head -1
+
       - name: Set Up Environment
         id: setup
         uses: ./.github/actions/setup
